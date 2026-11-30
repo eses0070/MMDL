@@ -3,6 +3,7 @@ import argparse
 import ast
 import hashlib
 import importlib.metadata
+from itertools import islice
 import json
 import os
 from pathlib import Path
@@ -136,10 +137,13 @@ def infer(args, directory, metadata):
     engine_args = dict(model=model_path, seed=3407, tensor_parallel_size=1,
                        gpu_memory_utilization=0.9, max_model_len=args.max_model_len,
                        limit_mm_per_prompt={"image": 10}, trust_remote_code=True)
+    batch_size = 1 if args.low_memory else 32
     if args.low_memory:
         engine_args.update(max_num_seqs=1, enforce_eager=True)
+    else:
+        engine_args["max_num_seqs"] = batch_size
     metadata["engine_args"] = engine_args
-    contract = dict(version=1, dataset_sha256=data_hash, model_snapshot=model_path,
+    contract = dict(version=2, batch_size=batch_size, dataset_sha256=data_hash, model_snapshot=model_path,
                     selected_ids=metadata["selected_ids"], engine_args=engine_args,
                     generation=dict(SETTINGS, max_tokens=args.max_new_tokens),
                     prompt_protocol=metadata["prompt_protocol"],
@@ -152,8 +156,7 @@ def infer(args, directory, metadata):
     digest = contract_hash(contract)
     results = load_checkpoint(directory, contract) if args.resume else []
     metadata.update(checkpoint_contract=contract, checkpoint_contract_hash=digest,
-                    generation_submission="one request at a time with explicit SamplingParams(seed=3407)")
-    metadata["deviations"].append("Checkpoint runner submits single requests and sets per-request seed=3407; old run only set engine seed")
+                    generation_submission=dict(batch_size=batch_size, request_seed=3407))
     if not args.resume:
         atomic_json(directory / "run_config.json", metadata)
     atomic_json(directory / "summary.json", summarize(results, len(data)))
@@ -175,41 +178,51 @@ def infer(args, directory, metadata):
     initial_count = len(results)
     try:
         with (directory / "predictions.jsonl").open("a" if args.resume else "x", encoding="utf-8") as handle:
-            for _, line in data.iloc[initial_count:].iterrows():
+            pending = data.iloc[initial_count:]
+            if args.stop_after:
+                pending = pending.head(args.stop_after)
+            rows = pending.iterrows()
+            while batch := list(islice(rows, batch_size)):
                 started = time.perf_counter()
-                messages = official.build_mmmu_prompt(
-                    line, lambda item: official.dump_image(item, str(image_root)), "MMMU_DEV_VAL")
-                apply_cot(messages, args.use_cot)
-                prepared = official.prepare_inputs_for_vllm(messages, processor)
-                print(f"START [{len(results)+1}/{len(data)}] {line['index']}", flush=True)
-                output = engine.generate([prepared], sampling_params=params, use_tqdm=True)[0]
-                answer = output.outputs[0]
-                if answer.finish_reason not in ("stop", "length", "repetition_abort"):
-                    raise RuntimeError(f"Unfinished request: {answer.finish_reason}")
-                annotation = {k: (None if not isinstance(v, (list, dict)) and pd.isna(v) else v)
-                              for k, v in line.to_dict().items() if k != "image"}
-                input_tokens = len(output.prompt_token_ids or [])
-                record = dict(question_id=str(line["index"]), annotation=annotation, messages=messages,
-                              result={"gen": answer.text.split("</think>")[-1].strip(), "gen_raw": answer.text},
-                              finish_reason=answer.finish_reason, generated_tokens=len(answer.token_ids),
-                              input_tokens=input_tokens, elapsed_seconds=time.perf_counter()-started,
-                              max_new_tokens=args.max_new_tokens, request_seed=3407,
-                              context_budget_limited=input_tokens+args.max_new_tokens > args.max_model_len,
-                              checkpoint_contract_hash=digest)
-                if answer.finish_reason == "repetition_abort":
-                    record.update(prediction=None, correct=False, judge_skipped=True,
-                                  repetition_evidence=output.repetition_evidence)
-                    record["result"]["gen"] = ""
-                append_checkpoint(handle, record)
-                results.append(record)
-                atomic_json(directory / "summary.json", summarize(results, len(data)))
-                print(f"SAVED [{len(results)}/{len(data)}] {line['index']} tokens={len(answer.token_ids)} "
-                      f"seconds={record['elapsed_seconds']:.1f} finish={answer.finish_reason}", flush=True)
-                print("ANSWER TAIL: " + answer.text[-600:].replace("\n", " "), flush=True)
-                if args.stop_after and len(results)-initial_count >= args.stop_after:
-                    break
+                requests = []
+                prompts = []
+                for _, line in batch:
+                    messages = official.build_mmmu_prompt(
+                        line, lambda item: official.dump_image(item, str(image_root)), "MMMU_DEV_VAL")
+                    apply_cot(messages, args.use_cot)
+                    prompts.append(messages)
+                    requests.append(official.prepare_inputs_for_vllm(messages, processor))
+                print(f"START [{len(results)+1}–{len(results)+len(batch)}/{len(data)}]", flush=True)
+                outputs = engine.generate(requests, sampling_params=params, use_tqdm=True)
+                if len(outputs) != len(batch):
+                    raise RuntimeError("vLLM output count does not match the submitted batch")
+                elapsed_per_question = (time.perf_counter() - started) / len(batch)
+                for (_, line), messages, output in zip(batch, prompts, outputs, strict=True):
+                    answer = output.outputs[0]
+                    if answer.finish_reason not in ("stop", "length", "repetition_abort"):
+                        raise RuntimeError(f"Unfinished request: {answer.finish_reason}")
+                    annotation = {k: (None if not isinstance(v, (list, dict)) and pd.isna(v) else v)
+                                  for k, v in line.to_dict().items() if k != "image"}
+                    input_tokens = len(output.prompt_token_ids or [])
+                    record = dict(question_id=str(line["index"]), annotation=annotation, messages=messages,
+                                  result={"gen": answer.text.strip(), "gen_raw": answer.text},
+                                  finish_reason=answer.finish_reason, generated_tokens=len(answer.token_ids),
+                                  input_tokens=input_tokens, elapsed_seconds=elapsed_per_question,
+                                  max_new_tokens=args.max_new_tokens, request_seed=3407,
+                                  context_budget_limited=input_tokens+args.max_new_tokens > args.max_model_len,
+                                  checkpoint_contract_hash=digest)
+                    if answer.finish_reason == "repetition_abort":
+                        record.update(prediction=None, correct=False, judge_skipped=True,
+                                      repetition_evidence=output.repetition_evidence)
+                        record["result"]["gen"] = ""
+                    append_checkpoint(handle, record)
+                    results.append(record)
+                    atomic_json(directory / "summary.json", summarize(results, len(data)))
+                    print(f"SAVED [{len(results)}/{len(data)}] {line['index']} tokens={len(answer.token_ids)} "
+                          f"seconds={record['elapsed_seconds']:.1f} finish={answer.finish_reason}", flush=True)
+                    print("ANSWER TAIL: " + answer.text[-600:].replace("\n", " "), flush=True)
     except KeyboardInterrupt:
-        print("Interrupted. Completed questions are saved; current unfinished question must rerun.", flush=True)
+        print("Interrupted. Completed questions are saved; unfinished batch items must rerun.", flush=True)
         raise
     finally:
         atomic_json(directory / "summary.json", summarize(results, len(data)))

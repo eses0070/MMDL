@@ -422,12 +422,15 @@ def blind_judge(run, old, gen):
         pred = output["answer"]
         route, evidence = "team_judge_matched", None
     else:
-        pred, reason, evidence = extract_terminal(task["candidate_response"], task["options"])
-        route = f"terminal_rules_v1:{reason}"
+        if task["kind"] == "multiple-choice":
+            pred, reason, evidence = extract_terminal(task["candidate_response"], task["options"])
+            route = f"terminal_rules_v1:{reason}"
+        else:
+            pred, route, evidence = None, "open_judge_abstention", None
         if pred is None and judge_error is not None:
             return dict(scoring_route="judge_error_pending", judge_error=judge_error, judge=judged,
                         fallback_route=route, evidence_quote=evidence)
-    answer_correct = pred == gold if pred is not None else None
+    answer_correct = verdict if task["kind"] == "open" else (pred == gold if pred is not None else None)
     return dict(prediction=pred, extracted=pred is not None, answer_correct=answer_correct,
                 correct=answer_correct is True, scoring_route=route, judge_skipped=False,
                 judge=judged, judge_error=judge_error, evidence_quote=evidence)

@@ -2,3 +2,5 @@
 code/MMDL-official-vllm/** -text
 results/validation900*/** -text
 results/accounting5_transformers_cot8192/** -text
+
+experiments/sft_redesign/artifacts/** -text

@@ -1,0 +1,10 @@
+{
+  "dataset": "MMMU/MMMU",
+  "revision": "876ce5cb130f7f7e290ce4d9984357737d4db5cf",
+  "config": null,
+  "split": "test",
+  "count": 10500,
+  "manifest_sha256": "f7498c736c295698e603ef9afe15ba671f16b67f368e6b1045b28a060db06bce",
+  "gold_url": "https://raw.githubusercontent.com/MMMU-Benchmark/MMMU/b26bdefc7e5e007962fde8f93b2bb53c99c8d13d/mmmu/answer_dict_test.json",
+  "gold_sha256": "45b639a937017d3d71f81f610df3a1471debe1887c5c1d24644fec1b33059d5c"
+}

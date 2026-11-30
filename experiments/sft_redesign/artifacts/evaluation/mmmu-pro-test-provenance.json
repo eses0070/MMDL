@@ -1,0 +1,10 @@
+{
+  "dataset": "MMMU/MMMU_Pro",
+  "revision": "0d7426df4ccb3d8704a992fe6850abee7c262127",
+  "config": "standard (10 options)",
+  "split": "test",
+  "count": 1730,
+  "manifest_sha256": "5f7eb27d875b6303b5717219b4e921c8cd6abe8c808a24aca0112243ef42b500",
+  "gold_url": null,
+  "gold_sha256": null
+}

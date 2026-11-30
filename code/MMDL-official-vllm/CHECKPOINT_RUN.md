@@ -6,10 +6,11 @@ long generated answers are a hypothesis to check using saved raw text.
 
 ## Changes
 
-- Submit one problem at a time; release preprocessed images after each request.
-- Append and fsync each completed answer immediately to predictions.jsonl.
+- Submit batches of up to 32 problems with `max_num_seqs=32`.
+  `--low-memory` uses one problem per submission.
+- Append and fsync each answer to predictions.jsonl after its batch returns.
 - Refresh summary.json atomically after each completed answer.
-- Print START/SAVED, token count, elapsed time, finish reason, last 600 characters.
+- Print START/SAVED, token count, per-question share of batch time, finish reason, and last 600 characters.
 - --stop-after N pauses after N additional completions while keeping the planned
   --limit unchanged. This allows --limit 0 with a five-question diagnostic pause.
 - --resume skips saved rows after checking ordered IDs, source hash, environment,
@@ -69,5 +70,4 @@ Do not run the same output folder from multiple terminals.
 If responses are repeatedly long, compare an explicitly labeled 8192-token run
 using --max-new-tokens 8192 in a NEW folder, and report accuracy/truncations beside
 the 32768 baseline. Do not silently substitute this score for the full budget.
-Batch/concurrency tuning may improve throughput but requires GPU-memory tests;
-it is not changed by this patch. No live GPU execution was possible locally.
+Use a new output directory when switching from the earlier single-request checkpoint contract.

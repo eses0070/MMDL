@@ -1,0 +1,28 @@
+{
+  "dataset": "MMMU/MMMU",
+  "revision": "876ce5cb130f7f7e290ce4d9984357737d4db5cf",
+  "split": "validation",
+  "historical_predictions_sha256": "a2336c6a92acbb190ae6c1a40085c97db942158ea107ae1db5469451c3734e39",
+  "manifest_sha256": "527e638dc18f32f37de4921e2d7e826635b7fd00d50aaca31f81e64a00a969ec",
+  "historical_prompt_field_differences": [
+    {
+      "id": "validation_Finance_5",
+      "fields": [
+        "question"
+      ]
+    },
+    {
+      "id": "validation_Finance_6",
+      "fields": [
+        "question"
+      ]
+    },
+    {
+      "id": "validation_Finance_9",
+      "fields": [
+        "question"
+      ]
+    }
+  ],
+  "image_policy": "Pinned HF RGB PNG in original image_N order"
+}

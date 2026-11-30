@@ -11,8 +11,9 @@ async def cancel_and_drain(tasks):
         await asyncio.gather(*tasks, return_exceptions=True)
 
 
-async def guarded_generate(engine, prompt, params, request_id, guard):
-    stream = engine.generate(prompt, params, request_id)
+async def guarded_generate(engine, prompt, params, request_id, guard, lora_request=None):
+    kwargs = {"lora_request": lora_request} if lora_request is not None else {}
+    stream = engine.generate(prompt, params, request_id, **kwargs)
     finished = False
     last_progress = 0
     try:
@@ -61,16 +62,39 @@ class StreamingGuardEngine:
             self.loop.close()
             raise
 
-    def generate(self, prompts, sampling_params, use_tqdm=False):
+    def generate(self, prompts, sampling_params, use_tqdm=False, *, request_ids=None,
+                 on_result=None, lora_request=None):
+        from copy import deepcopy
         from vllm.sampling_params import RequestOutputKind
-        if len(prompts) != 1:
-            raise ValueError("Guard adapter supports one request at a time")
-        sampling_params.output_kind = RequestOutputKind.CUMULATIVE
-        self.counter += 1
-        task = self.loop.create_task(guarded_generate(self.engine, prompts[0], sampling_params,
-                                                     f"guard-{self.counter}", RepetitionGuard()))
+
+        params = sampling_params if isinstance(sampling_params, list) else [sampling_params] * len(prompts)
+        if request_ids is None:
+            request_ids = [f"guard-{i}" for i in range(self.counter, self.counter + len(prompts))]
+        self.counter += len(prompts)
+        if len(set(request_ids)) != len(prompts):
+            raise ValueError("Request IDs must be unique")
+        requests = list(zip(prompts, params, request_ids, strict=True))
+
+        async def batch():
+            async def one(index, prompt, settings, request_id):
+                settings = deepcopy(settings)
+                settings.output_kind = RequestOutputKind.CUMULATIVE
+                output = await guarded_generate(
+                    self.engine, prompt, settings, request_id, RepetitionGuard(), lora_request)
+                if on_result is not None:
+                    on_result(request_id, output)
+                return index, output
+
+            tasks = [asyncio.create_task(one(i, *request)) for i, request in enumerate(requests)]
+            try:
+                results = await asyncio.gather(*tasks)
+                return [output for _, output in sorted(results, key=lambda item: item[0])]
+            finally:
+                await cancel_and_drain(tasks)
+
+        task = self.loop.create_task(batch())
         try:
-            return [self.loop.run_until_complete(task)]
+            return self.loop.run_until_complete(task)
         except BaseException:
             self.loop.run_until_complete(cancel_and_drain([task]))
             raise

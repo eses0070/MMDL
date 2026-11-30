@@ -1,0 +1,10 @@
+-r ../../code/MMDL-official-vllm/requirements.txt
+torch==2.9.0
+torchvision==0.24.0
+torchaudio==2.9.0
+accelerate==1.16.0
+huggingface-hub==0.36.2
+numpy==2.2.6
+pandas==3.1.1
+pillow==13.0.0
+tokenizers==0.22.2

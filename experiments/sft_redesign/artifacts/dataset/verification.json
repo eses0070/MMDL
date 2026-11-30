@@ -1,0 +1,9 @@
+{
+  "verified": true,
+  "rows": 2312,
+  "unique_decoded_images": 2273,
+  "manifest_sha256": "24d63a38578568c0049776e18086cd9551e5ca30543fe0a5f51806cd8d0a0fad",
+  "mmfinereason_verified": 321,
+  "mmfinereason_original_mean": 3659.700934579439,
+  "mmfinereason_compressed_mean": 824.411214953271
+}

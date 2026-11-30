@@ -9,3 +9,8 @@ __pycache__/
 *.pth
 code/MMDL-official-vllm/data/
 code/MMDL-official-vllm/results/
+.sft-venv/
+.sft-cache/
+results/sft/
+
+/mmdl-reproduction.log
