@@ -4,11 +4,11 @@ Reproduction of LoRA supervised fine-tuning (SFT) and evaluation on MMMU and MMM
 
 ## 1. Results
 
-| Benchmark | Base (seed 3407) | LoRA SFT (seed 3407) | LoRA SFT (seed 42) | SFT mean |
-| --- | ---: | ---: | ---: | ---: |
-| MMMU Validation | 62.56% | 62.44% | 61.78% | 62.11% |
-| MMMU Test | 59.78% | 57.70% | — | — |
-| MMMU-Pro Standard Test (10 options) | 47.92% | 49.08% | 50.58% | 49.83% |
+| Benchmark | Base (seed 3407) | LoRA SFT (seed 3407) | LoRA SFT (seed 42) |
+| --- | ---: | ---: | ---: |
+| MMMU Validation | 62.56% | 62.44% | 61.78% |
+| MMMU Test | 59.78% | 57.70% | — |
+| MMMU-Pro Standard Test (10 options) | 47.92% | 49.08% | 50.58% |
 
 These are local-protocol results. Base and SFT Test runs differ in decoding settings (see section 5); the comparison is not an isolated LoRA ablation. Historical Base Validation used a separate mixed scoring protocol.
 
