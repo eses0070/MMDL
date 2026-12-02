@@ -8,7 +8,7 @@ Follow the [reproduction guide](experiments/sft_redesign/README.md) for environm
 
 | Path | Contents |
 | --- | --- |
-| `assignment/reports/` | Original assignment reports and historical protocol notes |
+| `assignment/reports/` | [Baseline report](assignment/reports/mmmu_baseline.md) and [Best Model report](assignment/reports/mmmu_best_model.md) |
 | `code/sft/` | Training and exact dataset restoration |
 | `code/MMDL-official-vllm/` | Base inference, upstream evaluator, judging, guard and scoring |
 | `experiments/sft_redesign/` | Reproduction scripts, final evaluation and packaged artifacts |
