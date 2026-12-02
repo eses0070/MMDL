@@ -52,12 +52,13 @@ Training used the pinned Qwen3-VL-4B-Instruct revision, BF16 SDPA, frozen vision
 | LoRA MMMU Validation | 3407 | 562 / 900 | 62.44% | 1,330.78 | 18 | 58 / 58 |
 | LoRA MMMU Validation | 42 | 556 / 900 | 61.78% | 1,270.44 | 13 | 57 / 57 |
 | Base MMMU-Pro Standard Test | 3407 | 829 / 1,730 | 47.92% | 1,026.21 | 17 | 562 / 562 |
+| Base MMMU-Pro Standard Test | 42 | 848 / 1,730 | 49.02% | 1,006.95 | 15 | 520 / 520 |
 | Base MMMU Test | 3407 | 6,277 / 10,500 | 59.78% | 997.81 | 164 | 3,250 / 3,261 |
 | LoRA MMMU-Pro Standard Test | 3407 | 849 / 1,730 | 49.08% | 1,445.70 | 21 | 132 / 132 |
 | LoRA MMMU-Pro Standard Test | 42 | 875 / 1,730 | 50.58% | 1,484.60 | 17 | 129 / 129 |
 | LoRA MMMU Test | 3407 | 6,059 / 10,500 | 57.70% | 811.32 | 173 | 2,233 / 2,262 |
 
-The LoRA Validation mean is **62.11%** and the LoRA MMMU-Pro Test mean is **49.83%**. MMMU Test has one completed seed at the reported budget. [Evaluation artifacts](artifacts/evaluation) record per-item predictions, extraction routes, token counts and outcomes. Run JSON files give per-subject scores, median token counts, model and dataset revisions, and decoding settings. Raw intermediate generation and Judge logs are written by the evaluation scripts during execution.
+The LoRA Validation mean is **62.11%**. The MMMU-Pro Test means are **48.47%** for Base and **49.83%** for LoRA. MMMU Test has one completed seed at the reported budget. [Evaluation artifacts](artifacts/evaluation) record per-item predictions, extraction routes, token counts and outcomes. Run JSON files give per-subject scores, median token counts, model and dataset revisions, and decoding settings. Raw intermediate generation and Judge logs are written by the evaluation scripts during execution.
 
 The LoRA runs use vLLM batches of 32, the pinned Qwen evaluation prompt, 1,003,520–4,014,080 image pixels, temperature 0.7, top-p 0.8, top-k 20, repetition penalty 1.0 and presence penalty 1.5. NoWait, Ans-Prefix and the repetition guard operate per request. Validation and MMMU-Pro use an 8,192-token cap and a 7,500-token trigger. MMMU Test uses 2,048 and 1,900, plus a 4,096-token prefill batch budget. Grading uses Qwen3-8B Judge with terminal rules and Parser v2 fallbacks. The historical Base Validation used its original judge/rules pipeline. Treat these results as local-protocol scores when comparing with official benchmark leaderboards.
 
@@ -65,18 +66,20 @@ Historical Base artifacts include the [original predictions and settings](../../
 
 ### Reproduce the Base Test runs
 
-After the setup above, run the following from the repository root. Both Test splits use the original Base snapshot, seed 3407, batch 32, a cap of 2,000 tokens and Ans-Prefix at token 1,900. NoWait is off. The Qwen3-8B Judge, terminal rules and Parser v2 use the same local grading pipeline as the LoRA Test runs.
+After the setup above, run the following from the repository root. Both Test splits use the original Base snapshot, batch 32, a cap of 2,000 tokens and Ans-Prefix at token 1,900. MMMU uses seed 3407 and MMMU-Pro uses seeds 3407 and 42. NoWait is off. The Qwen3-8B Judge, terminal rules and Parser v2 use the same local grading pipeline as the LoRA Test runs.
 
 ```bash
 source experiments/sft_redesign/environment.sh
-for benchmark in mmmu-pro mmmu; do
+for spec in mmmu-pro:3407 mmmu-pro:42 mmmu:3407; do
+    IFS=: read -r benchmark seed <<< "$spec"
     data="results/sft/redesign/test/$benchmark/data"
     run="results/sft/base-test-2000-prefix1900-parser-v2/$benchmark"
+    if [[ "$seed" == 42 ]]; then run="$run-seed-42"; fi
     if [[ ! -s "$data/test.jsonl" || ! -s "$data/provenance.json" ]]; then
         "$train_python" experiments/sft_redesign/fetch_test.py "$benchmark" "$data"
     fi
     "$eval_python" experiments/sft_redesign/evaluate.py generate "$run" \
-        --source "$data/test.jsonl" --seed 3407 --max-new-tokens 2000 \
+        --source "$data/test.jsonl" --seed "$seed" --max-new-tokens 2000 \
         --vision-prefill-safe --ans-prefix --force-answer-at 1900
     "$eval_python" experiments/sft_redesign/evaluate.py grade "$run" --parser-v2
 done

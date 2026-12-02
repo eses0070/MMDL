@@ -15,6 +15,7 @@ RUNS = {
 }
 BASE_RUNS = {
     "base-mmmu-pro-test-3407": ("mmmu-pro", 1730, "mmmu-pro-test"),
+    "base-mmmu-pro-test-42": ("mmmu-pro-seed-42", 1730, "mmmu-pro-test"),
     "base-mmmu-test-3407": ("mmmu", 10500, "mmmu-test"),
 }
 STUDENT = "Qwen/Qwen3-VL-4B-Instruct"
@@ -125,7 +126,7 @@ def write_checksums(artifacts):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--base-only", action="store_true", help="Export the two completed Base Test runs")
+    parser.add_argument("--base-only", action="store_true", help="Export the completed Base Test runs")
     args = parser.parse_args()
     artifacts = Path(__file__).resolve().parent / "artifacts"
     if args.base_only:

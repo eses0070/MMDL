@@ -7,11 +7,11 @@
 
 Qwen3-VL-4B-Instruct에 다양한 멀티모달 추론 데이터를 사용하여 LoRA SFT를 수행하고, NoWait 및 Ans-Prefix를 포함한 평가 구성으로 정확도와 생성 토큰 수를 측정하였다. 최종 평가는 MMMU Validation, MMMU Test 및 MMMU-Pro Standard Test(10 options)를 사용하였다.
 
-| 평가 | Base (3407) | SFT (3407) | SFT (42) | SFT 평균 |
-| --- | ---: | ---: | ---: | ---: |
-| MMMU Validation | 62.56% | 62.44% | 61.78% | 62.11% |
-| MMMU Test | 59.78% | 57.70% | — | — |
-| MMMU-Pro Standard Test | 47.92% | 49.08% | 50.58% | 49.83% |
+| 평가 | Base (3407) | Base (42) | SFT (3407) | SFT (42) | SFT 평균 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| MMMU Validation | 62.56% | — | 62.44% | 61.78% | 62.11% |
+| MMMU Test | 59.78% | — | 57.70% | — | — |
+| MMMU-Pro Standard Test | 47.92% | 49.02% | 49.08% | 50.58% | 49.83% |
 
 Base와 SFT의 평가 조건에는 생성 토큰 상한 및 NoWait 적용 여부의 차이가 있다. 따라서 아래 결과는 전체 평가 구성 간 비교이며, 순수 SFT 효과나 공식 벤치마크 점수로 해석하지 않는다. 기존 Base Validation은 별도 혼합 채점 결과이다.
 
@@ -100,10 +100,11 @@ Base Test와 SFT MMMU Test는 고해상도 vision prefill 안전 설정(max_num_
 | Base MMMU Test | 3407 | 6,277 / 10,500 | 59.78% | 997.81 | 164 | 3,250 / 3,261 |
 | SFT MMMU Test | 3407 | 6,059 / 10,500 | 57.70% | 811.32 | 173 | 2,233 / 2,262 |
 | Base MMMU-Pro Test | 3407 | 829 / 1,730 | 47.92% | 1,026.21 | 17 | 562 / 562 |
+| Base MMMU-Pro Test | 42 | 848 / 1,730 | 49.02% | 1,006.95 | 15 | 520 / 520 |
 | SFT MMMU-Pro Test | 3407 | 849 / 1,730 | 49.08% | 1,445.70 | 21 | 132 / 132 |
 | SFT MMMU-Pro Test | 42 | 875 / 1,730 | 50.58% | 1,484.60 | 17 | 129 / 129 |
 
-MMMU Test의 SFT 구성은 Base 대비 정답 218건 감소(-2.08%p), 평균 생성 토큰 18.69% 감소를 보였다. MMMU-Pro Test의 동일 seed 비교에서는 정답 20건 증가(+1.16%p)하였으나 평균 생성 토큰은 증가하였다. SFT 두 seed 평균 49.83%와 Base 단일 seed 47.92%의 차이는 +1.91%p이다.
+MMMU Test의 SFT 구성은 Base 대비 정답 218건 감소(-2.08%p), 평균 생성 토큰 18.69% 감소를 보였다. MMMU-Pro Test의 동일 seed 비교에서는 정답 20건 증가(+1.16%p)하였으나 평균 생성 토큰은 증가하였다. 두 seed 평균은 Base 48.47%, SFT 49.83%로 1.36%p 차이가 났다.
 
 ### MMMU Test 과목별 주요 변화 (seed 3407)
 
@@ -122,7 +123,7 @@ MMMU Test의 SFT 구성은 Base 대비 정답 218건 감소(-2.08%p), 평균 생
 
 - [Base MMMU Test](../../experiments/sft_redesign/artifacts/evaluation/base-mmmu-test-3407.json)
 - [SFT MMMU Test](../../experiments/sft_redesign/artifacts/evaluation/mmmu-test-3407.json)
-- [Base MMMU-Pro Test](../../experiments/sft_redesign/artifacts/evaluation/base-mmmu-pro-test-3407.json)
+- [Base MMMU-Pro Test seed 3407](../../experiments/sft_redesign/artifacts/evaluation/base-mmmu-pro-test-3407.json) / [seed 42](../../experiments/sft_redesign/artifacts/evaluation/base-mmmu-pro-test-42.json)
 - [SFT MMMU-Pro Test seed 3407](../../experiments/sft_redesign/artifacts/evaluation/mmmu-pro-test-3407.json) / [seed 42](../../experiments/sft_redesign/artifacts/evaluation/mmmu-pro-test-42.json)
 - [SFT MMMU Val seed 3407](../../experiments/sft_redesign/artifacts/evaluation/mmmu-validation-3407.json) / [seed 42](../../experiments/sft_redesign/artifacts/evaluation/mmmu-validation-42.json)
 - [전체 문항별 압축 결과 및 provenance](../../experiments/sft_redesign/artifacts/evaluation/)

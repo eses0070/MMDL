@@ -4,11 +4,13 @@ Reproduction of LoRA supervised fine-tuning (SFT) and evaluation on MMMU and MMM
 
 ## 1. Results
 
-| Benchmark | Base (seed 3407) | LoRA SFT (seed 3407) | LoRA SFT (seed 42) |
-| --- | ---: | ---: | ---: |
-| MMMU Validation | 62.56% | 62.44% | 61.78% |
-| MMMU Test | 59.78% | 57.70% | — |
-| MMMU-Pro Standard Test (10 options) | 47.92% | 49.08% | 50.58% |
+| Benchmark | Base (seed 3407) | Base (seed 42) | LoRA SFT (seed 3407) | LoRA SFT (seed 42) |
+| --- | ---: | ---: | ---: | ---: |
+| MMMU Validation | 62.56% | — | 62.44% | 61.78% |
+| MMMU Test | 59.78% | — | 57.70% | — |
+| MMMU-Pro Standard Test (10 options) | 47.92% | [49.02%](experiments/sft_redesign/artifacts/evaluation/base-mmmu-pro-test-42.json) | 49.08% | 50.58% |
+
+The Base MMMU-Pro Test mean over seeds 3407 and 42 is **48.47%**.
 
 These are local-protocol results. Base and SFT Test runs differ in decoding settings (see section 5); the comparison is not an isolated LoRA ablation. Historical Base Validation used a separate mixed scoring protocol.
 
@@ -59,14 +61,16 @@ After section 2, run this block in Bash from the repository root. No adapter is 
 (
     set -euo pipefail
     source experiments/sft_redesign/environment.sh
-    for benchmark in mmmu-pro mmmu; do
+    for spec in mmmu-pro:3407 mmmu-pro:42 mmmu:3407; do
+        IFS=: read -r benchmark seed <<< "$spec"
         data="results/sft/redesign/test/$benchmark/data"
         run="results/sft/base-test-2000-prefix1900-parser-v2/$benchmark"
+        if [[ "$seed" == 42 ]]; then run="$run-seed-42"; fi
         if [[ ! -s "$data/test.jsonl" || ! -s "$data/provenance.json" ]]; then
             "$train_python" experiments/sft_redesign/fetch_test.py "$benchmark" "$data"
         fi
         "$eval_python" experiments/sft_redesign/evaluate.py generate "$run" \
-            --source "$data/test.jsonl" --seed 3407 --max-new-tokens 2000 \
+            --source "$data/test.jsonl" --seed "$seed" --max-new-tokens 2000 \
             --vision-prefill-safe --ans-prefix --force-answer-at 1900
         "$eval_python" experiments/sft_redesign/evaluate.py grade "$run" --parser-v2
     done
@@ -80,7 +84,7 @@ Each run writes `predictions.jsonl`, `judgments.jsonl`, `summary.json` and confi
 | Setting | Base Test (both) | SFT MMMU Test | SFT MMMU-Pro Test / MMMU Val |
 | --- | --- | --- | --- |
 | Adapter | None | LoRA | LoRA |
-| Seed | 3407 | 3407 | 3407, 42 |
+| Seed | 3407 for both, 42 for MMMU-Pro | 3407 | 3407, 42 |
 | Max new tokens | 2000 | 2048 | 8192 |
 | Ans-Prefix trigger | 1900 | 1900 | 7500 |
 | NoWait | Off | On | On |
