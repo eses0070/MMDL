@@ -59,6 +59,24 @@ class TestForceAnswer(unittest.TestCase):
         self.assertEqual(torch.isfinite(scores[0]).nonzero().flatten().tolist(), [self.eos])
         self.assertEqual(torch.isfinite(scores[2]).nonzero().flatten().tolist(), [self.eos])
 
+    def test_answer_transition_without_nowait_preserves_reasoning_logits(self):
+        at = 1900
+        params = SamplingParams(max_tokens=2000, extra_args={FORCE: dict(at=at, choices=["A", "C"])})
+        decoder = self.processor.new_req_logits_processor(params)
+        scores = torch.zeros(self.processor.vocab_size)
+        blocked = self.blocked[0]
+        scores[blocked] = 1
+        self.assertTrue(torch.equal(decoder([7] * (at - 1), scores.clone()), scores))
+
+        reasoning = [7] * at
+        forced = decoder(reasoning, scores.clone())
+        self.assertEqual(torch.isfinite(forced).nonzero().flatten().tolist(), [self.prefix[0]])
+        candidate = self.tokenizer.encode(" C", add_special_tokens=False)[0]
+        scores[candidate] = 5
+        self.assertEqual(int(decoder(reasoning + self.prefix, scores.clone()).argmax()), candidate)
+        done = decoder(reasoning + self.prefix + [candidate], scores.clone())
+        self.assertEqual(torch.isfinite(done).nonzero().flatten().tolist(), [self.eos])
+
     def test_only_post_prefix_output_counts(self):
         prefix = self.prefix
         final = self.tokenizer.encode(" C", add_special_tokens=False)

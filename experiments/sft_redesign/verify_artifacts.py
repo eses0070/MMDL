@@ -7,7 +7,7 @@ from math import isclose
 from pathlib import Path
 from statistics import mean, median
 
-from package_results import ROOT, RUNS, read
+from package_results import BASE_RUNS, ROOT, RUNS, read
 
 ARTIFACTS = Path(__file__).resolve().parent / "artifacts"
 
@@ -56,22 +56,30 @@ def check_evaluation():
     evaluation = ARTIFACTS / "evaluation"
     training = read(ARTIFACTS / "training.json")
     averages = defaultdict(list)
-    for name, (_, expected, split) in RUNS.items():
+    ids_by_split = {}
+    for name, (_, expected, split) in (RUNS | BASE_RUNS).items():
+        base = name in BASE_RUNS
         run = read(evaluation / f"{name}.json")
         provenance = read(evaluation / f"{split}-provenance.json")
         settings, summary = run["generation"], run["summary"]
+        adapter = None if base else training["adapter_sha256"]
         require(settings["dataset"] == provenance["manifest_sha256"]
-                and settings["adapter"] == training["adapter_sha256"], f"Wrong run input for {name}")
+                and settings["adapter"] == adapter, f"Wrong run input for {name}")
         seed = int(name.rsplit("-", 1)[1])
         budget, trigger = (2048, 1900) if split == "mmmu-test" else (8192, 7500)
+        if base:
+            budget, trigger = 2000, 1900
+            require(run["judge"]["fallback"] == "terminal_rules_v1_then_parser_v2",
+                    f"Wrong Base scoring configuration for {name}")
         require(settings["sampling"]["seed"] == settings["engine"]["seed"] == seed
-                and settings["engine"]["max_num_seqs"] == 32 and settings["nowait"]
+                and settings["engine"]["max_num_seqs"] == 32 and settings["nowait"] is (not base)
                 and settings["sampling"]["max_tokens"] == budget
                 and settings["force_answer_at"] == trigger, f"Run settings differ for {name}")
         with gzip.open(evaluation / f"{name}.jsonl.gz", "rt", encoding="utf-8") as handle:
             rows = list(map(json.loads, handle))
-        require(len(rows) == expected == len({r["question_id"] for r in rows}),
-                f"Wrong question coverage for {name}")
+        ids = {row["question_id"] for row in rows}
+        require(len(rows) == expected == len(ids), f"Wrong question coverage for {name}")
+        require(ids_by_split.setdefault(split, ids) == ids, f"Question IDs differ for {name}")
         lengths = [r["generated_tokens"] for r in rows]
         require(max(lengths) <= budget, f"Token budget exceeded for {name}")
         totals = dict(
@@ -95,7 +103,8 @@ def check_evaluation():
         require(summary["by_subject"].keys() == subjects.keys()
                 and all(isclose(summary["by_subject"][s], 100 * hits[s] / n)
                         for s, n in subjects.items()), f"Subject scores differ for {name}")
-        averages[split].append(totals["accuracy_pct"])
+        if not base:
+            averages[split].append(totals["accuracy_pct"])
         print(f"{name}: {totals['correct']}/{expected} = {totals['accuracy_pct']:.2f}%")
 
     for split, value in read(evaluation / "two-seed-means.json").items():

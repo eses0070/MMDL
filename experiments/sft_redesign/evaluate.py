@@ -37,7 +37,7 @@ def explicit_choice(text, options):
     return None, None
 
 
-def decision(row, evaluate):
+def decision(row, evaluate, terminal_rules_only=False):
     raw = row["result"]["gen_raw"]
     candidate = (row.get("forced_answer") or "") if row.get("switched") else raw.strip()
     task = task_for(dict(annotation=row["annotation"], result={"gen": candidate}))
@@ -64,6 +64,9 @@ def decision(row, evaluate):
     if task["kind"] == "open":
         return dict(info, route="open_unresolved")
     answer, route, evidence = extract_terminal(task["candidate_response"], task["options"])
+    if terminal_rules_only:
+        return dict(info, correct=answer == str(gold).strip().upper(), prediction=answer,
+                    extracted=answer is not None, route=route, evidence=evidence)
     if answer is None and row["finish_reason"] == "stop" and not row.get("context_budget_limited", False):
         answer, evidence = explicit_choice(candidate, task["options"])
         if answer is not None:
@@ -79,7 +82,8 @@ def decision(row, evaluate):
 
 
 def generate(out, seed, adapter, limit, nowait=False, source=None, vision_prefill_safe=False,
-             max_new_tokens=pilot.GENERATION["max_tokens"], force_answer_at=FORCE_AT):
+             max_new_tokens=pilot.GENERATION["max_tokens"], force_answer_at=FORCE_AT,
+             ans_prefix=False, retry_length_from=None):
     from transformers import AutoProcessor
     from vllm import LLM, SamplingParams
     from vllm.lora.request import LoRARequest
@@ -107,22 +111,44 @@ def generate(out, seed, adapter, limit, nowait=False, source=None, vision_prefil
                 if part["type"] == "image":
                     part["image"] = str((source.parent / part["image"]).resolve())
         return messages
+    active_prefix = nowait or ans_prefix
+    retry_hash = None
+    if retry_length_from is not None:
+        previous = pilot.read_json(retry_length_from / "generation-config.json")
+        original_file = retry_length_from / "predictions.jsonl"
+        original = pilot.indexed(original_file)
+        if (previous["dataset"] != pilot.sha(source)
+                or previous["sampling"]["max_tokens"] != max_new_tokens
+                or previous["sampling"]["seed"] != seed or previous["adapter"] is not None
+                or previous["engine"]["logits_processors"]
+                or set(original) != {row["index"] for row in rows}):
+            raise ValueError("Retry requires a completed matching Base generation")
+        rows = [row for row in rows if original[row["index"]]["finish_reason"] == "length"]
+        if not rows:
+            raise ValueError("No length-limited responses found")
+        retry_hash = pilot.sha(original_file)
     if limit:
         rows = rows[:limit]
     ids = [r["index"] for r in rows]
     settings = dict(pilot.STUDENT_ENGINE, seed=seed, max_num_seqs=32, logits_processors=[])
     sampling = dict(pilot.GENERATION, seed=seed, max_tokens=max_new_tokens)
-    if nowait:
+    if active_prefix:
         settings.update(logits_processors=["force_answer:ForceAnswerMask"], gpu_memory_utilization=0.86)
-        tokenizer, catalog = pilot.block_tokens()
+        if nowait:
+            tokenizer, catalog = pilot.block_tokens()
+        else:
+            from transformers import AutoTokenizer
+            tokenizer = AutoTokenizer.from_pretrained(pilot.STUDENT, local_files_only=True)
         prefix_length = len(tokenizer.encode(PREFIX, add_special_tokens=False))
         if not 0 <= force_answer_at <= max_new_tokens - prefix_length - 2:
             raise ValueError("The generation budget must fit the forced prefix, an answer token, and EOS")
+    blocked = []
+    if nowait:
         historical = pilot.read_json(ROOT/"experiments/nowait/records/run_config.json")
         if catalog["blocked_ids_sha256"] != historical["blocked_ids_sha256"]:
             raise ValueError("NoWait catalog changed")
         blocked = [entry["id"] for entry in catalog["blocked"]]
-        blocked_set = set(blocked)
+    blocked_set = set(blocked)
     lora = None
     if adapter:
         settings.update(enable_lora=True, max_lora_rank=16)
@@ -133,6 +159,13 @@ def generate(out, seed, adapter, limit, nowait=False, source=None, vision_prefil
     if nowait:
         contract.update(nowait=True, force_answer_at=force_answer_at, blocked_ids_sha256=catalog["blocked_ids_sha256"],
                         repetition_guard="original policy before forced answer")
+    elif ans_prefix:
+        contract.update(nowait=False, force_answer_at=force_answer_at,
+                        repetition_guard="original policy before forced answer")
+    elif test_manifest:
+        contract.update(nowait=False, force_answer_at=None, repetition_guard="original streaming policy")
+    if retry_hash is not None:
+        contract["retry_length_from_sha256"] = retry_hash
     pilot.freeze(out/"generation-config.json", contract)
     digest = contract_hash(contract)
     path = out/"predictions.jsonl"
@@ -145,17 +178,15 @@ def generate(out, seed, adapter, limit, nowait=False, source=None, vision_prefil
     processor = AutoProcessor.from_pretrained(pilot.STUDENT, local_files_only=True)
     runtime = settings
     if vision_prefill_safe:
-        if not test_manifest or not nowait:
-            raise ValueError("Test vision recovery requires the Test manifest and NoWait")
         runtime = dict(settings, gpu_memory_utilization=0.84, max_num_batched_tokens=4096)
         pilot.freeze(out/"runtime-recovery.json", dict(
             reason="GPU memory headroom for high-resolution vision prefill", engine=runtime,
             preserved_predictions=len(saved) if not (out/"runtime-recovery.json").exists() else
             pilot.read_json(out/"runtime-recovery.json")["preserved_predictions"]))
-    engine = LLM(**runtime) if nowait else StreamingGuardEngine(runtime)
+    engine = LLM(**runtime) if active_prefix else StreamingGuardEngine(runtime)
     try:
         with path.open("a") as handle:
-            for group in batched(pending, 32):
+            for group in batched(pending, settings["max_num_seqs"]):
                 started = perf_counter()
                 by_id = {r["index"]:r for r in group}
                 prompts = [prepare_inputs_for_vllm(prompt_for(row), processor) for row in group]
@@ -173,7 +204,7 @@ def generate(out, seed, adapter, limit, nowait=False, source=None, vision_prefil
                                 input_tokens=len(response.prompt_token_ids), seed=seed,
                                 context_budget_limited=len(response.prompt_token_ids)+max_new_tokens > settings["max_model_len"],
                                 batch_elapsed_seconds=perf_counter()-started, contract=digest)
-                    if nowait:
+                    if active_prefix:
                         detail=inspect_output(answer, tokenizer, force_answer_at, choice_options(by_id[qid]), blocked_set)
                         detail.pop("gen")
                         item.update(detail)
@@ -184,9 +215,11 @@ def generate(out, seed, adapter, limit, nowait=False, source=None, vision_prefil
                     saved[qid]=item
                     print(f"Saved {len(saved)}/{len(rows)} {qid} {answer.finish_reason}",flush=True)
 
-                if nowait:
+                print(f"Submitting batch of {len(prompts)} requests", flush=True)
+                if active_prefix:
+                    no_wait_args = {PARAM: blocked} if nowait else {}
                     params = [SamplingParams(**sampling, extra_args={
-                        PARAM: blocked, FORCE: {"at": force_answer_at, "choices": list(choice_options(row))}
+                        **no_wait_args, FORCE: {"at": force_answer_at, "choices": list(choice_options(row))}
                     }) for row in group]
                     outputs = engine.generate(prompts, sampling_params=params, lora_request=lora)
                     for qid, output in zip(by_id, outputs, strict=True):
@@ -195,17 +228,21 @@ def generate(out, seed, adapter, limit, nowait=False, source=None, vision_prefil
                     engine.generate(prompts,[SamplingParams(**sampling) for _ in group],
                                     request_ids=list(by_id),on_result=record,lora_request=lora)
     finally:
-        if not nowait:
+        if not active_prefix:
             engine.close()
 
 
-def grade(out, source):
+def grade(out, source, terminal_rules_only=False, parser_v2=False):
     from transformers import AutoTokenizer
     from vllm import LLM, SamplingParams
 
     rows = rows_from(source)
     config = dict(input_sha256=pilot.sha(source), engine=pilot.JUDGE_ENGINE,
                   judge=pilot.snapshot_files(pilot.JUDGE), system=JUDGE_SYSTEM, sampling=pilot.JUDGE_SAMPLING)
+    if terminal_rules_only:
+        config["fallback"] = "terminal_rules_v1_abstention_counts_wrong"
+    elif parser_v2:
+        config["fallback"] = "terminal_rules_v1_then_parser_v2"
     pilot.freeze(out/"judge-config.json",config)
     path = out/"judgments.jsonl"
     existing = pilot.indexed(path,repair=True)
@@ -226,7 +263,7 @@ def grade(out, source):
         with path.open("a") as handle:
             for row in pending:
                 qid=row["question_id"]
-                item=dict(question_id=qid,**decision(row,ask))
+                item=dict(question_id=qid,**decision(row,ask,terminal_rules_only))
                 append_checkpoint(handle,item)
                 existing[qid]=item
                 print(f"Judged {len(existing)}/{len(rows)} {qid} {item['route']}",flush=True)
@@ -261,24 +298,38 @@ def main():
     p.add_argument("--source",type=Path)
     p.add_argument("--limit",type=int,default=0)
     p.add_argument("--nowait",action="store_true")
+    p.add_argument("--ans-prefix", action="store_true", help="Enable Ans-Prefix independently of NoWait")
+    p.add_argument("--retry-length-from", type=Path, help="Regenerate only length-limited rows from this run")
+    scoring = p.add_mutually_exclusive_group()
+    scoring.add_argument("--terminal-rules-only", action="store_true",
+                         help="Use the historical Base fallback after the local Judge (grade only)")
+    scoring.add_argument("--parser-v2", action="store_true",
+                         help="Explicitly record the terminal rules and Parser v2 fallback (grade only)")
     p.add_argument("--vision-prefill-safe",action="store_true")
     p.add_argument("--max-new-tokens", type=int, default=pilot.GENERATION["max_tokens"])
     p.add_argument("--force-answer-at", type=int, default=FORCE_AT)
     a=p.parse_args()
     if a.stage == "generate":
+        if a.terminal_rules_only or a.parser_v2:
+            p.error("terminal-rules-only and parser-v2 apply to grading")
         if not 1 <= a.max_new_tokens <= pilot.GENERATION["max_tokens"]:
             p.error("max-new-tokens must be between 1 and the validated generation cap")
-        if a.nowait and not 0 <= a.force_answer_at < a.max_new_tokens:
+        if (a.nowait or a.ans_prefix) and not 0 <= a.force_answer_at < a.max_new_tokens:
             p.error("force-answer-at must precede the generation cap")
+        if a.retry_length_from and (a.adapter or a.limit or not a.ans_prefix or a.nowait):
+            p.error("retry-length-from requires an unrestricted Base Ans-Prefix run with NoWait off")
+    elif a.ans_prefix or a.retry_length_from:
+        p.error("ans-prefix and retry-length-from apply to generation")
     cancel_marker = a.output.parent / "seed-42.cancelled"
     if a.stage == "generate" and a.source is not None and a.seed == 42 and cancel_marker.is_file():
         raise SystemExit("Seed 42 cancelled by request. Seed 3407 results are preserved.")
     a.output.mkdir(parents=True,exist_ok=True)
     if a.stage=="generate":
         generate(a.output,a.seed,a.adapter,a.limit,a.nowait,a.source,a.vision_prefill_safe,
-                 max_new_tokens=a.max_new_tokens, force_answer_at=a.force_answer_at)
+                 max_new_tokens=a.max_new_tokens, force_answer_at=a.force_answer_at,
+                 ans_prefix=a.ans_prefix, retry_length_from=a.retry_length_from)
     else:
-        grade(a.output,a.source or a.output/"predictions.jsonl")
+        grade(a.output, a.source or a.output/"predictions.jsonl", a.terminal_rules_only, a.parser_v2)
 
 
 if __name__=="__main__":

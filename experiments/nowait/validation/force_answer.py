@@ -5,7 +5,7 @@ import re
 import torch
 from transformers import AutoTokenizer
 
-from nowait_mask import NoWaitMask, PARAM
+from nowait_mask import NoWaitMask
 from repetition_guard import RepetitionGuard, POLICY
 
 FORCE = "mmdl_force_answer"
@@ -73,8 +73,8 @@ class ForceAnswerMask(NoWaitMask):
                 or not isinstance(choices, list) or len(choices) != len(set(choices))
                 or any(not re.fullmatch(r"[A-Z]", c) for c in choices)):
             raise ValueError("Invalid answer-transition parameters")
-        if not (params.extra_args or {}).get(PARAM) or params.ignore_eos or params.stop:
-            raise ValueError("Answer transition requires NoWait, model EOS and no text stop strings")
+        if params.ignore_eos or params.stop:
+            raise ValueError("Answer transition requires model EOS and no text stop strings")
 
     def new_req_logits_processor(self, params):
         no_wait = super().new_req_logits_processor(params)
@@ -109,7 +109,7 @@ class ForceAnswerMask(NoWaitMask):
                                                  clean_up_tokenization_spaces=False)
                     if guard.check(text, len(ids)):
                         return emit(logits, self.guard_eos)
-                return no_wait(ids, logits)
+                return no_wait(ids, logits) if no_wait is not None else logits
             if state is Phase.FORCE_PREFIX:
                 return emit(logits, self.prefix[len(ids) - boundary])
             if state is Phase.FINISHED:

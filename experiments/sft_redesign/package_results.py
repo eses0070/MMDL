@@ -1,4 +1,5 @@
 """Export compact results from completed runs, with one decision per benchmark ID."""
+import argparse
 import gzip
 from hashlib import file_digest, sha256
 import json
@@ -11,6 +12,10 @@ RUNS = {
     "mmmu-pro-test-3407": ("test/mmmu-pro/seed-3407", 1730, "mmmu-pro-test"),
     "mmmu-pro-test-42": ("test/mmmu-pro/seed-42", 1730, "mmmu-pro-test"),
     "mmmu-test-3407": ("test/mmmu/seed-3407-max-2048-prefix-1900", 10500, "mmmu-test"),
+}
+BASE_RUNS = {
+    "base-mmmu-pro-test-3407": ("mmmu-pro", 1730, "mmmu-pro-test"),
+    "base-mmmu-test-3407": ("mmmu", 10500, "mmmu-test"),
 }
 STUDENT = "Qwen/Qwen3-VL-4B-Instruct"
 JUDGE = "Qwen/Qwen3-8B"
@@ -37,10 +42,9 @@ def model_ref(engine, repo):
     return dict(engine, model=repo, revision=Path(engine["model"]).name)
 
 
-def export(source, artifacts):
-    runs = artifacts / "evaluation"
+def export_evaluation(source, runs, definitions):
     runs.mkdir(parents=True, exist_ok=True)
-    for name, (relative, expected, split) in RUNS.items():
+    for name, (relative, expected, split) in definitions.items():
         run = source / relative
         generations = indexed(run / "predictions.jsonl")
         judgments = indexed(run / "judgments.jsonl")
@@ -76,6 +80,9 @@ def export(source, artifacts):
         write(runs / f"{name}.json", dict(split=split, generation=generation, runtime=runtime,
                                            judge=judge, summary=read(run / "summary.json")))
 
+def export(source, artifacts):
+    runs = artifacts / "evaluation"
+    export_evaluation(source, runs, RUNS)
     for name, rel in {
         "mmmu-validation": source.parent / "validation/data/provenance.json",
         "mmmu-pro-test": source / "test/mmmu-pro/data/provenance.json",
@@ -107,10 +114,23 @@ def export(source, artifacts):
         min_pixels=401408, max_pixels=2007040, attention="sdpa", labels="assistant only",
         epochs=trainer_state["epoch"], optimizer_steps=trainer_state["global_step"],
         log_history=trainer_state["log_history"]))
+    write_checksums(artifacts)
+
+
+def write_checksums(artifacts):
     entries = [f"{sha256(p.read_bytes()).hexdigest()}  {p.relative_to(artifacts).as_posix()}"
                for p in sorted(artifacts.rglob("*")) if p.is_file() and p.name != "SHA256SUMS"]
     (artifacts / "SHA256SUMS").write_text("\n".join(entries) + "\n")
 
 
 if __name__ == "__main__":
-    export(ROOT / "results/sft/redesign", Path(__file__).resolve().parent / "artifacts")
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--base-only", action="store_true", help="Export the two completed Base Test runs")
+    args = parser.parse_args()
+    artifacts = Path(__file__).resolve().parent / "artifacts"
+    if args.base_only:
+        export_evaluation(ROOT / "results/sft/base-test-2000-prefix1900-parser-v2",
+                          artifacts / "evaluation", BASE_RUNS)
+        write_checksums(artifacts)
+    else:
+        export(ROOT / "results/sft/redesign", artifacts)
