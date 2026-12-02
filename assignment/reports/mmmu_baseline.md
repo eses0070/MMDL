@@ -295,8 +295,6 @@ python rescore_mc_rules.py \
 | 공식 점수 대비 수치 격차 | 산출하지 않음 |
 | 공식 프로토콜 동일 재현 | 미완료 |
 
-공식 보고값을 추가할 때는 반드시 `Qwen3-VL-4B-Instruct`인지, MMMU인지 MMMU-Pro인지, validation/test 중 어느 split인지와 채점 조건을 함께 확인해야 합니다. Thinking 모델이나 다른 parameter 규모의 수치를 섞지 않습니다.
-
 ### 공개 구현과 현재 조건 차이
 
 | 항목 | 고정된 Qwen 공개 코드/예시 | 완료한 실험 |
@@ -373,17 +371,13 @@ Accounting 5의 Transformers 비교에서도 장문 재검토가 관찰됐으므
 
 실행 보충 설명은 [OFFLINE_INPUT.md](https://github.com/eses0070/MMDL/blob/f9424106ea54b50db57206645dce4eee3a54cab6/code/MMDL-official-vllm/OFFLINE_INPUT.md), [CHECKPOINT_RUN.md](https://github.com/eses0070/MMDL/blob/f9424106ea54b50db57206645dce4eee3a54cab6/code/MMDL-official-vllm/CHECKPOINT_RUN.md), [COT_RUN.md](https://github.com/eses0070/MMDL/blob/f9424106ea54b50db57206645dce4eee3a54cab6/code/MMDL-official-vllm/COT_RUN.md), [REJUDGE_MC.md](https://github.com/eses0070/MMDL/blob/f9424106ea54b50db57206645dce4eee3a54cab6/code/MMDL-official-vllm/REJUDGE_MC.md), [RULES_RESCORE.md](../../code/MMDL-official-vllm/RULES_RESCORE.md)를 참고합니다.
 
-### 테스트와 공유
+### 테스트
 
 ```bash
 python -m unittest discover -p 'test_*.py'
 ```
 
-2026-10-06 로컬 검증에서 67개 중 66개 통과, 1개 건너뜀이었습니다. 이번 수정은 README 형식 변경이며 추론·채점 결과를 새로 생성하지 않았습니다.
-
-Git 공유 시 코드·문서·설정·결과의 대응 관계를 보존하고 `.venv*`, 가중치, HF cache, 이미지 데이터 전체, API 키 및 SSH 정보는 일반 코드 commit에서 제외합니다. 큰 결과 파일은 별도 저장소나 Release로 공유하고 해시를 남길 수 있습니다.
-
-기존 baseline 보고서는 보존하고 이번 실험 보고서를 별도 추가했습니다.
+2026-10-06 로컬 검증에서 67개 중 66개 통과, 1개 건너뜀이었습니다.
 
 ### 저장소의 실행 결과
 
