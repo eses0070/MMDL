@@ -2,6 +2,20 @@
 
 Reproduce the Qwen3-VL-4B-Instruct LoRA training run and its MMMU evaluations using the [reproduction guide](experiments/sft_redesign/README.md). The repository includes the exact 2,312 training records, image restoration code, training settings, and per-question evaluation results.
 
+## Reproduce
+
+Follow the [reproduction guide](experiments/sft_redesign/README.md) for environment setup, model and dataset restoration, LoRA training, and both Base and SFT evaluations. Run `python3.12 experiments/sft_redesign/verify_artifacts.py` to verify the published artifacts without a GPU.
+
+| Path | Contents |
+| --- | --- |
+| `code/sft/` | Training and exact dataset restoration |
+| `code/MMDL-official-vllm/` | Base inference, upstream evaluator, judging, guard and scoring |
+| `experiments/sft_redesign/` | Reproduction scripts, final evaluation and packaged artifacts |
+| `experiments/nowait/` | Shared decoding helpers and pinned token-mask configuration |
+| `results/` | Historical final Base validation evidence required for replay and validation inputs |
+
+Earlier exploratory experiments are preserved at [pre-submission snapshot](https://github.com/eses0070/MMDL/tree/archive/pre-submission-20261202), not part of the final run protocol.
+
 ## Test results
 
 | Benchmark | Qwen3-VL-4B-Instruct Base | Qwen3-VL-4B-Instruct LoRA SFT |

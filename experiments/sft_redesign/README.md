@@ -38,6 +38,8 @@ tail -f mmdl-reproduction.log
 | VisReason | 20 |
 | **Total** | **2,312** |
 
+The published manifest is the exact training input; the earlier selection script and exploratory materials are preserved in the [pre-submission archive](https://github.com/eses0070/MMDL/tree/archive/pre-submission-20261202). Reproduction restores the manifest rather than rerunning exploratory selection or CoT rewriting.
+
 The selection used fixed source totals and prioritized underrepresented subjects with available candidates. A normalized-question check against the released MMMU Validation, MMMU Test, and MMMU-Pro Standard Test manifests found zero exact overlaps. [Dataset statistics](artifacts/dataset/stats.json) list totals for each subject and the source-by-subject breakdown. [Candidate counts](artifacts/dataset/candidate-distribution.json) cover the candidate scan used for this selection. The 321 MMFineReason rows reuse the audited compressed targets. Mean original and compressed CoT lengths were 3,659.70 and 824.41 tokens under the same audit counting rule. See the [dataset verification](artifacts/dataset/verification.json).
 
 Training used the pinned Qwen3-VL-4B-Instruct revision, BF16 SDPA, frozen vision encoder and merger, and rank-16 LoRA (alpha 32, dropout 0.05) on language attention Q/K/V/O. It ran two epochs for 578 optimizer steps with batch size 2, accumulation 4, AdamW, learning rate 2e-5, cosine scheduling, warmup ratio 0.03 and seed 3407. Images used 401,408–2,007,040 pixels. The Qwen chat template and processor preserve image order, and loss is applied to assistant tokens. The longest recorded preflight sequence was 16,784 tokens.
